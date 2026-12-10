@@ -1,141 +1,129 @@
-<h1 align="center">x402-domains</h1>
+# x402-domains
 
-<p align="center">
-  <b>Authoritative domain availability and expiry intel via RDAP — keyless, live, per lookup.</b><br>
-  Pay $0.001 in USDC per domain. On Base <i>or</i> Solana. No account, no key, no subscription.
-</p>
+x402-domains is a self-hosted Express server that sells live domain availability and expiry lookups to AI agents over the x402 protocol (HTTP 402): an agent pays $0.001 in USDC on Solana or Base and gets the registry's RDAP record back in the same response.
 
-<p align="center">
-  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
-  <a href="https://x402.org"><img alt="x402" src="https://img.shields.io/badge/protocol-x402-0052ff.svg"></a>
-  <img alt="rails" src="https://img.shields.io/badge/USDC-Base%20%2B%20Solana-2775ca.svg">
-  <a href="https://nirholas.github.io/x402-domains/"><img alt="docs" src="https://img.shields.io/badge/docs-Pages-24292f.svg"></a>
-</p>
+It needs no upstream API key. Each lookup resolves the TLD's own RDAP server through the [IANA bootstrap registry](https://data.iana.org/rdap/dns.json) and queries it live. There is no fixture mode: every answer comes from the registry, or is labelled `unknown`.
 
----
+Docs site: **https://nirholas.github.io/x402-domains/**
 
 ## What you get
 
-RDAP is the IANA-standard successor to WHOIS (RFC 9082/9083). This service resolves the
-authoritative RDAP server for a TLD through the IANA bootstrap registry and queries it
-**live on every call** — no cache of stale WHOIS scrapes, no rate-limited free tier.
+RDAP (RFC 9082 and 9083) is the IANA standard that replaces WHOIS.
 
 | Route | Price | What comes back in the 200 |
 |---|---|---|
-| `GET /check/:domain` | **$0.001** | availability, registrar + IANA ID, created / updated / expiry dates, nameservers, EPP status flags, DNSSEC delegation, which RDAP server answered |
-| `POST /bulk` | **$0.005** | the same object for up to 50 domains, plus registered / available / unknown counts |
-| `GET /` · `/health` · `/skill.md` · `/.well-known/x402` · `/openapi.json` | free | discovery |
+| `GET /check/:domain` | **$0.001** | `status` (`registered`, `available` or `unknown`), registrar and IANA ID, created, updated and expiry dates, nameservers, EPP status flags, DNSSEC delegation, the RDAP URL that answered, and a payment `receipt` |
+| `POST /bulk` | **$0.005** | the same object for 1 to 50 domains (duplicates are dropped), plus registered, available and unknown counts |
+| `GET /`, `/health`, `/skill.md`, `/.well-known/x402`, `/openapi.json` | free | service card and discovery files |
 
-Every paid route returns the purchased artifact **in the 200 body**. There is no job queue,
-no callback, nothing to poll.
+Every paid route returns its result in the 200 body. There is nothing to poll.
 
-## Why x402 for this
+### How `status` is decided
 
-Domain intel is a per-question purchase: an agent checking 40 candidate names for a startup
-wants 40 answers, not a monthly plan and an API key rotation policy. x402 lets it pay
-$0.001 at the moment it asks, from a wallet it already has, with no signup, no key
-custody, and no minimum spend. The unit of commerce matches the unit of value.
+| RDAP answer | `status` | `available` |
+|---|---|---|
+| 200 with a domain record | `registered` | `false` |
+| 404 from the TLD's own RDAP server | `available` | `true` (the registry has no registration; reservations and premium lists can still block it) |
+| `rdap.org` says no RDAP service exists for the TLD | `unknown` | `null` |
+| timeout, unreachable, rate limit or any other HTTP status | `unknown` | `null` |
+
+Never treat `unknown` as available. The `note` field says why.
 
 ## Quickstart
+
+Requires Node.js `^22.20.0` or `>=24.5.0`.
 
 ```bash
 git clone https://github.com/nirholas/x402-domains.git
 cd x402-domains
 npm install
-cp .env.example .env      # already filled with working defaults
+cp .env.example .env      # the suite's public receive addresses are already filled in
 npm run dev               # http://localhost:4026
 ```
 
-Ask without paying and you get the dual-rail challenge:
+Ask without paying and you get the 402 challenge with both rails:
 
 ```bash
 curl -i http://localhost:4026/check/example.com
 # HTTP/1.1 402 Payment Required
-# { "x402Version": 1, "accepts": [ {…base-sepolia…}, {…solana…} ] }
+# { "x402Version": 1, "accepts": [ {...base-sepolia...}, {...solana...} ] }
 ```
 
-Pay and you get the data:
+Pay and you get the data. The bundled client pays on the Base rail, so the key needs Base Sepolia USDC (https://faucet.circle.com):
 
 ```bash
 PRIVATE_KEY=0xyourTestnetKey npm run client
 ```
 
-## How x402 works here
+Run the tests with `npm test` (Node's built-in runner, no install needed beyond Node itself).
+
+## How the payment works
 
 ```
-agent ──GET /check/example.com──────────────▶ server
-      ◀──402 + accepts:[ Base USDC, Solana USDC ]──
-      (client picks a rail, signs the exact amount)
-      ──GET /check/example.com + X-PAYMENT──▶ server
-                                              └─ facilitator: verify → settle
-      ◀──200 + the RDAP record + X-PAYMENT-RESPONSE──
+agent  GET /check/example.com                     ->  server
+       <- 402 + accepts: [ Solana USDC, Base USDC ]
+       (client picks a rail and signs the exact amount)
+       GET /check/example.com + X-PAYMENT         ->  server
+                                                       facilitator: verify, then settle
+       <- 200 + RDAP record + X-PAYMENT-RESPONSE
 ```
 
-The 402 is the price list. `X-PAYMENT` is the signed payment. The 200 is the goods. One
-round trip of overhead, and the agent never held an API key.
+Every 402 lists two requirements, USDC on Solana (SPL `transferChecked`) and USDC on Base (EIP-3009 `transferWithAuthorization`). The client signs whichever it can, and the server settles it through that rail's facilitator.
 
-## Dual-rail payment: Base **or** Solana
-
-Every 402 from this service lists **two** payment requirements — USDC on Base (EVM,
-EIP-3009 `transferWithAuthorization`) and USDC on Solana (SPL `transferChecked`). The
-paying client picks whichever chain it can sign on; the server settles either through the
-x402 facilitator and returns the same artifact.
-
-| | EVM rail | Solana rail |
+| | Solana rail | Base rail |
 |---|---|---|
-| network | `base-sepolia` (default) / `base` | `solana` (default) / `solana-devnet` |
-| asset | USDC `0x036CbD…dCF7e` (sepolia) | USDC mint `EPjFWdd5…TDt1v` |
-| payTo | `0x40252CFDF8B20Ed757D61ff157719F33Ec332402` | `WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW` |
-| client | `x402-fetch` + `viem` | any Solana x402 client, or the browser modal |
+| network | `solana` (default), `solana-devnet` when `SOLANA_NETWORK=devnet` | `base-sepolia` (default), `base` when `NETWORK=base` |
+| asset | USDC mint `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v` (mainnet) | USDC `0x036CbD53842c5426634e7929541eC2318f3dCF7e` (Base Sepolia) |
+| payTo (default) | `WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW` | `0x40252CFDF8B20Ed757D61ff157719F33Ec332402` |
+| facilitator (default) | `https://facilitator.payai.network` (`SOLANA_FACILITATOR_URL`) | `https://x402.org/facilitator` (`FACILITATOR_URL`) |
 
-Those are the suite's public receive addresses and the server runs with them out of the
-box. Set `PAY_TO_ADDRESS` / `SOLANA_PAY_TO_ADDRESS` to be paid yourself. Gas on the Solana
-rail is sponsored by the facilitator's fee payer, so a payer needs USDC only — no SOL.
+The default `payTo` values are public receive addresses that ship with the x402 suite. Set `SOLANA_PAY_TO_ADDRESS` and `PAY_TO_ADDRESS` to be paid yourself. The buyer needs USDC only: on Solana the facilitator's fee payer covers the SOL fee, and on Base the buyer signs an authorization instead of sending a transaction.
 
-## Real backend / API keys
+**Defaults are mixed.** Out of the box the Solana rail advertises mainnet while the Base rail advertises Base Sepolia (a testnet). The x402.org facilitator lists only `base-sepolia` and `solana-devnet`; the PayAI facilitator lists `base` and `solana` too (both `/supported` lists checked 2026-12-10). The fee payer default, `2wKupLR9q6wXYppw8Gr2NvWxKBUqm4PPJKkQfoxHDBg4`, is the account PayAI lists for `solana-devnet`. PayAI lists a different one for `solana` (`CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dwQgGL727eKww`), so for mainnet Solana set `SOLANA_FEE_PAYER` to the value the facilitator reports. For Base mainnet set `NETWORK=base` and a `FACILITATOR_URL` that lists `base`.
 
-**None.** RDAP is a public, keyless, authoritative protocol; there is no fixture mode in
-this repo and no `source: "fixture"` response — every number you see came from the registry
-that issued the domain. The only reason a lookup returns `status: "unknown"` is that the
-TLD's RDAP server was unreachable, rate-limited, or does not implement RDAP; the `note`
-field says which. Never read `unknown` as `available`.
+## Configuration
 
-The one environment knob that changes data behaviour is none at all — only payment
-settings (`PAY_TO_ADDRESS`, `SOLANA_PAY_TO_ADDRESS`, `NETWORK`, `SOLANA_NETWORK`,
-`FACILITATOR_URL`) and `PORT`. See [.env.example](.env.example).
+| Env | Default | Effect |
+|---|---|---|
+| `PORT` | `4026` | HTTP port |
+| `SOLANA_PAY_TO_ADDRESS`, `PAY_TO_ADDRESS` | suite addresses | Payout address per rail. A rail with an invalid address is left out of `accepts`. |
+| `SOLANA_NETWORK`, `NETWORK` | mainnet, `base-sepolia` | `SOLANA_NETWORK=devnet` selects `solana-devnet`. `NETWORK=base` selects Base mainnet. |
+| `SOLANA_FACILITATOR_URL`, `FACILITATOR_URL` | PayAI, x402.org | Facilitator per rail |
+| `SOLANA_FEE_PAYER` | PayAI's `solana-devnet` fee payer | Account that sponsors the SOL fee |
+| `PUBLIC_BASE_URL` | request host | Absolute base for `resource` in the 402 |
 
-## For AI agents
+All variables: [.env.example](.env.example).
 
-- **[`skill.md`](skill.md)** — the agent-facing contract: endpoints, params, response
-  schemas, payment instructions, error table. Point your agent at
-  `https://your-host/skill.md` and it can use this service without any other docs.
-- **`GET /.well-known/x402`** — the machine-readable manifest: every paid resource, its
-  price, its output schema, and both rails. This is the format
-  [x402scan.com](https://x402scan.com), the **x402 Bazaar**, and
-  [agentic.market](https://agentic.market) index — deploy publicly and submit your origin
-  to get listed.
-- **MCP** — [`examples/mcp-tool.md`](examples/mcp-tool.md) wraps `/check/:domain` and
-  `/bulk` as Model Context Protocol tools so Claude can buy a lookup mid-conversation.
-- **Client** — [`examples/agent-client.ts`](examples/agent-client.ts) is the full paid flow
-  with `x402-fetch`, printing the artifact and the decoded settlement receipt.
+## FAQ
 
-## Docs
+### What is x402-domains?
+An Express and TypeScript server with two paid routes, `GET /check/:domain` and `POST /bulk`, that look up domain registration data over RDAP. It is one service in the [x402 Suite](https://github.com/nirholas/x402-suite).
 
-Full site: **<https://nirholas.github.io/x402-domains/>**
+### Does it need an API key or a registrar account?
+No. RDAP is public and keyless. The only credentials involved are the payer's wallet and your own `payTo` addresses.
 
-- [Tutorial](docs/tutorial.md) — install → 402 → paid call → mainnet
-- [API reference](docs/api.md) — every field of every response
-- [For agents](docs/agents.md) — discovery, payment, listing
+### How accurate is "available"?
+`available: true` means the TLD's RDAP server returned 404 for that name: no registration on file. It does not know about registry reservations, premium pricing or registrar stock, so confirm at a registrar before you buy. A TLD with no RDAP server, a timeout or a rate limit gives `unknown`, never `available`.
+
+### Which TLDs work?
+Those in the IANA RDAP bootstrap file, which the server re-reads daily. Names under a TLD with no RDAP server come back `unknown`. Internationalized names must be sent as punycode (`xn--...`).
+
+### How much does it cost and what do I pay with?
+$0.001 per `GET /check/:domain`, $0.005 per `POST /bulk` of up to 50 domains. Both are paid in USDC on Solana or Base. There is no account and no minimum.
+
+### Why does my mainnet Solana payment fail?
+Check the fee payer. The default `SOLANA_FEE_PAYER` is the PayAI `solana-devnet` sponsor, so on mainnet set it to the fee payer your facilitator's `/supported` response lists for `solana`. See "Defaults are mixed" above.
+
+### How does an AI agent find and call it?
+Read [skill.md](skill.md) or the free `GET /.well-known/x402` manifest and `GET /openapi.json`. The repo also ships a Claude Code plugin in [plugins/x402-domains](plugins/x402-domains), and [examples/mcp-tool.md](examples/mcp-tool.md) wraps both routes as MCP tools.
 
 ## Support
 
-Questions, bugs, or a listing request: **nichxbt@gmail.com** or open an issue.
-
-Part of the [x402 Suite](https://github.com/nirholas/x402-suite).
+Questions, bugs or a listing request: [open an issue](https://github.com/nirholas/x402-domains/issues) or write to nichxbt@gmail.com.
 
 ## License
 
-Apache-2.0 — see [LICENSE](LICENSE).
+Apache-2.0, see [LICENSE](LICENSE). Part of the [x402 Suite](https://github.com/nirholas/x402-suite).
 
 ## Star History
 

@@ -3,8 +3,37 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>x402-domains — RDAP domain intel, paid per lookup</title>
-<meta name="description" content="Authoritative domain availability and expiry intel via RDAP — keyless, live, per lookup. Paid in USDC over x402 on Base or Solana.">
+<title>x402-domains: live RDAP domain availability and expiry, paid per lookup</title>
+<meta name="description" content="Self-hosted server that sells live RDAP domain availability and expiry lookups to AI agents over x402. $0.001 in USDC on Solana or Base per domain, $0.005 for up to 50. No upstream API key.">
+<link rel="canonical" href="https://nirholas.github.io/x402-domains/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="x402-domains">
+<meta property="og:title" content="x402-domains: live RDAP domain availability and expiry, paid per lookup">
+<meta property="og:description" content="Self-hosted server that sells live RDAP domain availability and expiry lookups to AI agents over x402. $0.001 in USDC on Solana or Base per domain, $0.005 for up to 50. No upstream API key.">
+<meta property="og:image" content="https://nirholas.github.io/x402-domains/og.png">
+<meta property="og:url" content="https://nirholas.github.io/x402-domains/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://nirholas.github.io/x402-domains/og.png">
+<meta name="twitter:title" content="x402-domains: live RDAP domain availability and expiry, paid per lookup">
+<meta name="twitter:description" content="Self-hosted server that sells live RDAP domain availability and expiry lookups to AI agents over x402. $0.001 in USDC on Solana or Base per domain, $0.005 for up to 50. No upstream API key.">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  "name": "x402-domains",
+  "description": "Express and TypeScript server that sells live RDAP domain lookups to AI agents over the x402 protocol: availability, registrar, creation and expiry dates, nameservers and DNSSEC. Paid per call in USDC on Solana or Base. Keyless upstream, no fixture mode.",
+  "codeRepository": "https://github.com/nirholas/x402-domains",
+  "url": "https://nirholas.github.io/x402-domains/",
+  "programmingLanguage": "TypeScript",
+  "license": "https://www.apache.org/licenses/LICENSE-2.0",
+  "author": {
+    "@type": "Person",
+    "name": "nirholas",
+    "url": "https://github.com/nirholas"
+  }
+}
+</script>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
 <style>
 :root{
   --accent:#0052ff;--accent-2:#14f195;--bg:#ffffff;--fg:#0a0c10;--muted:#57606a;
@@ -53,9 +82,9 @@ a{color:var(--accent)}
 </head>
 <body>
 <header class="wrap">
-  <div class="badge">x402 · USDC on Base + Solana</div>
+  <div class="badge">x402 · USDC on Solana + Base</div>
   <h1>x402-domains</h1>
-  <p class="tagline">Authoritative domain availability and expiry intel via RDAP — keyless, live, per lookup. No API key, no subscription: agents pay <b>$0.001</b> per check, in USDC, on Base or Solana.</p>
+  <p class="tagline">Live domain availability and expiry lookups over RDAP, keyless upstream. No API key, no subscription: agents pay <b>$0.001</b> per check, in USDC, on Solana or Base.</p>
   <div class="install">git clone https://github.com/nirholas/x402-domains &amp;&amp; cd x402-domains &amp;&amp; npm install &amp;&amp; npm run dev</div>
   <div class="btns">
     <a class="btn-primary" href="https://github.com/nirholas/x402-domains">GitHub</a>
@@ -69,7 +98,7 @@ a{color:var(--accent)}
   <h2>Pricing</h2>
   <div class="tablewrap"><table>
     <tr><th>Route</th><th>Price</th><th>What lands in the 200 body</th></tr>
-    <tr><td><code>GET /check/:domain</code></td><td class="price">$0.001</td><td>Availability, registrar + IANA ID, created / updated / expiry dates, nameservers, EPP status flags, DNSSEC delegation — live from the TLD's authoritative RDAP server</td></tr>
+    <tr><td><code>GET /check/:domain</code></td><td class="price">$0.001</td><td>Availability, registrar + IANA ID, created / updated / expiry dates, nameservers, EPP status flags, DNSSEC delegation: live from the TLD's authoritative RDAP server</td></tr>
     <tr><td><code>POST /bulk</code></td><td class="price">$0.005</td><td>The same record for up to 50 domains, plus registered / available / unknown counts</td></tr>
     <tr><td><code>GET /</code> · <code>/health</code> · <code>/skill.md</code> · <code>/.well-known/x402</code> · <code>/openapi.json</code></td><td class="price">free</td><td>Service card, health, agent skill file, discovery manifest, OpenAPI 3.1</td></tr>
   </table></div>
@@ -147,25 +176,24 @@ a{color:var(--accent)}
       <div class="k">payTo <code>WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW</code></div>
     </div>
   </div>
-  <p style="margin-top:14px">Both rails appear in the <code>accepts</code> array of every 402. Settlement runs through
-  the <a href="https://x402.org/facilitator">x402 facilitator</a>, and the 200 carries an
+  <p style="margin-top:14px">Both rails appear in the <code>accepts</code> array of every 402. Solana settles through the PayAI facilitator and Base through the <a href="https://x402.org/facilitator">x402.org facilitator</a> by default, and the 200 carries an
   <code>X-PAYMENT-RESPONSE</code> receipt naming the rail and the transaction.</p>
 </section>
 
 <section class="wrap">
   <h2>Quickstart</h2>
-  <pre># 1. run it — the suite's default payTo addresses are already in .env.example
-npm install &amp;&amp; npm run dev            # http://localhost:4021
+  <pre># 1. run it: the suite's default payTo addresses are already in .env.example
+npm install &amp;&amp; npm run dev            # http://localhost:4026
 
 # 2. ask without paying → the dual-rail challenge
-curl -s localhost:4021/check/example.com | jq '.accepts[] | {network, payTo, maxAmountRequired}'
+curl -s localhost:4026/check/example.com | jq '.accepts[] | {network, payTo, maxAmountRequired}'
 # { "network": "base-sepolia", "payTo": "0x40252CF…2402", "maxAmountRequired": "1000" }
 # { "network": "solana",       "payTo": "WwwuGbqH…T3WwW", "maxAmountRequired": "1000" }
 
 # 3. pay and get the record (EVM rail via x402-fetch)
 import { wrapFetchWithPayment } from "x402-fetch";
 const pay = wrapFetchWithPayment(fetch, wallet);
-const res = await pay("http://localhost:4021/check/example.com");
+const res = await pay("http://localhost:4026/check/example.com");
 console.log(await res.json());
 // { domain: "example.com", status: "registered", registrar: "…",
 //   expiresAt: "2025-08-13T04:00:00Z", nameservers: [...], dnssecSigned: true }</pre>
@@ -173,11 +201,11 @@ console.log(await res.json());
 
 <section class="wrap">
   <h2>Where the data comes from</h2>
-  <p>RDAP (RFC 9082/9083) is the IANA-standard replacement for WHOIS. This service resolves the authoritative RDAP server for a TLD through the <a href="https://data.iana.org/rdap/dns.json">IANA bootstrap registry</a> (cached for a day) and queries it live on every call. Nothing is scraped, nothing is cached between requests, and there is no fixture mode — the answer comes from the registry that issued the domain.</p>
+  <p>RDAP (RFC 9082/9083) is the IANA-standard replacement for WHOIS. This service resolves the authoritative RDAP server for a TLD through the <a href="https://data.iana.org/rdap/dns.json">IANA bootstrap registry</a> (cached for a day) and queries it live on every call. Nothing is scraped, no domain answer is cached between requests, and there is no fixture mode. The answer comes from the registry that issued the domain.</p>
   <ul>
-    <li><code>status: "registered"</code> — the registry returned a record. <code>available: false</code>.</li>
-    <li><code>status: "available"</code> — the registry returned 404: no registration on file. Registry-level reservations and premium lists can still block it.</li>
-    <li><code>status: "unknown"</code> — the RDAP server was unreachable, rate-limited, or the TLD does not implement RDAP. <code>available</code> is <code>null</code> and <code>note</code> explains. <b>Never read this as available.</b></li>
+    <li><code>status: "registered"</code>: the registry returned a record. <code>available: false</code>.</li>
+    <li><code>status: "available"</code>: the registry returned 404: no registration on file. Registry-level reservations and premium lists can still block it.</li>
+    <li><code>status: "unknown"</code>: the RDAP server was unreachable, rate-limited, or the TLD has no RDAP service. <code>available</code> is <code>null</code> and <code>note</code> explains. <b>Never read this as available.</b></li>
   </ul>
 </section>
 

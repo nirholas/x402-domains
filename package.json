@@ -1,7 +1,7 @@
 {
   "name": "x402-domains",
   "version": "0.1.0",
-  "description": "Authoritative domain availability and expiry intel via RDAP — keyless, live, per lookup",
+  "description": "Live RDAP domain availability and expiry lookups for AI agents, paid per call in USDC on Solana or Base over x402. Keyless upstream.",
   "type": "module",
   "license": "Apache-2.0",
   "repository": {
@@ -11,17 +11,20 @@
   "homepage": "https://nirholas.github.io/x402-domains/",
   "keywords": [
     "x402",
+    "http-402",
     "micropayments",
     "usdc",
     "solana",
     "base",
     "ai-agents",
     "agentic-commerce",
-    "http-402",
     "rdap",
-    "domains",
     "whois",
-    "domain-availability"
+    "domains",
+    "domain-availability",
+    "express",
+    "typescript",
+    "claude-code-plugin"
   ],
   "scripts": {
     "dev": "tsx src/server.ts",

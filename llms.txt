@@ -1,6 +1,6 @@
 # x402-domains
 
-> Authoritative domain availability and expiry intel via RDAP: keyless, live, per lookup. Paid per call in USDC on Base or Solana via x402.
+> Self-hosted Express server that sells live RDAP domain availability and expiry lookups to AI agents over x402: $0.001 per domain, $0.005 per bulk call of up to 50, paid in USDC on Solana or Base. No upstream API key and no fixture mode.
 
 x402-domains is an open-source repository by nirholas, part of the three.ws ecosystem.
 
@@ -8,13 +8,11 @@ x402-domains is an open-source repository by nirholas, part of the three.ws ecos
 
 - [README](https://github.com/nirholas/x402-domains/blob/HEAD/README.md): install, usage and reference
 - [What you get](https://github.com/nirholas/x402-domains/blob/HEAD/README.md#what-you-get)
-- [Why x402 for this](https://github.com/nirholas/x402-domains/blob/HEAD/README.md#why-x402-for-this)
 - [Quickstart](https://github.com/nirholas/x402-domains/blob/HEAD/README.md#quickstart)
-- [How x402 works here](https://github.com/nirholas/x402-domains/blob/HEAD/README.md#how-x402-works-here)
-- [Dual-rail payment: Base or Solana](https://github.com/nirholas/x402-domains/blob/HEAD/README.md#dual-rail-payment-base-or-solana)
-- [Real backend / API keys](https://github.com/nirholas/x402-domains/blob/HEAD/README.md#real-backend-api-keys)
-- [For AI agents](https://github.com/nirholas/x402-domains/blob/HEAD/README.md#for-ai-agents)
-- [Docs](https://github.com/nirholas/x402-domains/blob/HEAD/README.md#docs)
+- [How the payment works](https://github.com/nirholas/x402-domains/blob/HEAD/README.md#how-the-payment-works)
+- [Configuration](https://github.com/nirholas/x402-domains/blob/HEAD/README.md#configuration)
+- [FAQ](https://github.com/nirholas/x402-domains/blob/HEAD/README.md#faq)
+- [skill.md](https://github.com/nirholas/x402-domains/blob/HEAD/skill.md): agent-facing endpoint and payment description
 - [AGENTS.md](https://github.com/nirholas/x402-domains/blob/HEAD/AGENTS.md): guidance for coding agents
 - [Full text for LLMs](https://github.com/nirholas/x402-domains/blob/HEAD/llms-full.txt): the README inlined
 

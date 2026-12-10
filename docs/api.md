@@ -45,11 +45,13 @@ returns the purchased artifact in the 200 body.
 | upstream | `status` | `available` |
 |---|---|---|
 | RDAP 200 with a domain object | `registered` | `false` |
-| RDAP 404 | `available` | `true` |
+| RDAP 404 from the TLD's own server | `available` | `true` |
+| RDAP 404 from the `rdap.org` fallback saying "No RDAP service is available" (the TLD has no RDAP server) | `unknown` | `null` |
 | any other status, timeout, DNS failure, or non-JSON body | `unknown` | `null` |
 
 `unknown` is not a soft `available`. Registries rate-limit; a handful of TLDs still have no
-RDAP endpoint at all and fall through to the `rdap.org` aggregator, which may also decline.
+RDAP endpoint at all and fall through to the `rdap.org` aggregator, which answers that no
+RDAP service exists for them.
 When you see `unknown`, retry later or verify at the registrar — do not register on it.
 
 ### Example
