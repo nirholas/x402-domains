@@ -138,6 +138,16 @@ function findRegistrar(entities: RdapEntity[] | undefined): { name: string | nul
   return { name: null, ianaId: null };
 }
 
+/**
+ * The rdap.org aggregator answers 404 "No RDAP service is available for this
+ * resource" for a TLD that has no RDAP server. That 404 describes the TLD, not
+ * the domain, so it must not be read as "unregistered".
+ */
+function isNoRdapService(body: unknown): boolean {
+  const title = (body as { title?: unknown } | null)?.title;
+  return typeof title === "string" && /no rdap service/i.test(title);
+}
+
 /** Check a single domain against its authoritative RDAP server (live). */
 export async function checkDomain(raw: string): Promise<DomainCheck> {
   const domain = normalizeDomain(raw);
@@ -168,6 +178,26 @@ export async function checkDomain(raw: string): Promise<DomainCheck> {
       rdapServer,
       source: "rdap",
       note: "RDAP server unreachable or timed out",
+      checkedAt,
+    };
+  }
+
+  if (status === 404 && isNoRdapService(body)) {
+    return {
+      domain,
+      status: "unknown",
+      available: null,
+      registrar: null,
+      registrarIanaId: null,
+      createdAt: null,
+      updatedAt: null,
+      expiresAt: null,
+      nameservers: [],
+      statusFlags: [],
+      dnssecSigned: null,
+      rdapServer,
+      source: "rdap",
+      note: `No RDAP service is published for the .${tld} TLD, so its availability cannot be determined here`,
       checkedAt,
     };
   }
