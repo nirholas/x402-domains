@@ -11,7 +11,7 @@ x402-domains is an Express service that resolves domains against each TLD's own 
 
 No package is published and there is no hosted instance, so run it from a clone: `git clone https://github.com/nirholas/x402-domains && cd x402-domains`, then `npm install`, `cp .env.example .env`, and `npm run dev` (tsx `src/server.ts`). It listens on `PORT`, default 4026. For production use `npm run build` then `npm start`.
 
-Key env vars: `PORT`, `PUBLIC_BASE_URL`, `PAY_TO_ADDRESS`, `SOLANA_PAY_TO_ADDRESS`, `NETWORK`, `SOLANA_NETWORK`, `SOLANA_RPC_URL`, `FACILITATOR_URL`, `SOLANA_FACILITATOR_URL`.
+Key env vars: `PORT`, `PUBLIC_BASE_URL`, `PAY_TO_ADDRESS`, `SOLANA_PAY_TO_ADDRESS`, `NETWORK`, `SOLANA_NETWORK`, `SOLANA_RPC_URL`, `FACILITATOR_URL` (one facilitator settles both rails).
 
 ## Endpoints
 
@@ -25,6 +25,6 @@ Example: `GET {BASE_URL}/check/example.com` first returns 402; after payment it 
 
 ## Paying
 
-Every paid route answers an unpaid request with HTTP 402 and a body whose `accepts` array lists two rails: USDC on Base (`base-sepolia` by default, `base` via `NETWORK`) and USDC on Solana (`solana` by default, `solana-devnet` via `SOLANA_NETWORK`). Pick the entry your wallet can sign, sign the USDC payment (EIP-3009 on Base, SPL `transferChecked` on Solana), and retry with the base64 `X-PAYMENT` header. The artifact is in the 200 body and the settlement receipt is in the `X-PAYMENT-RESPONSE` header. On the EVM rail `x402-fetch` with `viem` does this for you; `npm run client` runs `examples/agent-client.ts`, which reads `BASE_URL` and `PRIVATE_KEY`.
+The service speaks x402 v2. Every paid route answers an unpaid request with HTTP 402 and the challenge in the `PAYMENT-REQUIRED` header (and the body), whose `accepts` array lists two rails with CAIP-2 network ids: USDC on Base (Base Sepolia `eip155:84532` by default, Base via `NETWORK=base`) and USDC on Solana (Solana Devnet by default; it follows `NETWORK`). Pick the entry your wallet can sign, sign the USDC payment (EIP-3009 on Base, SPL `transferChecked` on Solana), and retry with the base64 `PAYMENT-SIGNATURE` header. The payment settles only if the route answers below 400. The artifact is in the 200 body and the settlement receipt is in the `PAYMENT-RESPONSE` header. `@x402/fetch` with `ExactEvmScheme` and a `viem` account does this for you on the EVM rail; `npm run client` runs `examples/agent-client.ts`, which reads `BASE_URL` and `PRIVATE_KEY`.
 
-Discovery: `GET /.well-known/x402` lists routes, prices and rails, and `GET /skill.md` serves the repo's own reference. Paying moves real USDC on the configured network, so show the user the route, amount and rail first and wait for a yes before any paid call. Use a throwaway wallet on `base-sepolia` or `solana-devnet` for testing.
+Discovery: `GET /.well-known/x402` lists routes, prices and rails, and `GET /skill.md` serves the repo's own reference. Paying moves real USDC on the configured network, so show the user the route, amount and rail first and wait for a yes before any paid call. Use a throwaway wallet on Base Sepolia or Solana Devnet (the defaults) for testing.

@@ -15,7 +15,8 @@ An Express and TypeScript server that sells live RDAP domain lookups to AI agent
 
 - `src/server.ts`: Express app and routes (port 4026 by default).
 - `src/service.ts`: RDAP lookup (IANA bootstrap, 24 hour cache of the bootstrap file only, `rdap.org` fallback, status decision).
-- `src/payments.ts`: dual-rail x402 paywall. Solana settles through `SOLANA_FACILITATOR_URL`, Base through `FACILITATOR_URL`.
+- `src/payments.ts`: dual-rail x402 v2 paywall: verify, run the route, settle only if it answered below 400. One facilitator (`FACILITATOR_URL`) settles both rails.
+- `src/x402.ts`: x402 v2 protocol layer shared across the suite (headers, CAIP-2 networks, env defaults, facilitator client); do not edit it per repo.
 - `src/schemas.ts`: route schemas published in the 402 challenge, generated from `openapi.json`.
 - `tests/service.test.ts`: unit tests for the status decision, with `fetch` stubbed.
 - `public/`: files the app serves (`.well-known/x402`, `index.html`, `openapi.json`, `og.png`). `docs/` is the GitHub Pages site and is a different set of files.
@@ -33,7 +34,7 @@ npm install
 | Task | Command |
 |---|---|
 | dev server on :4026 | `npm run dev` |
-| tests | `npm test` (Node built-in runner, `--experimental-transform-types`) |
+| tests | `npm test` (Node built-in runner through `tsx`) |
 | build | `npm run build` |
 | run built server | `npm start` |
 | paid client example (Base Sepolia) | `PRIVATE_KEY=0x... npm run client` |

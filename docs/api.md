@@ -38,7 +38,7 @@ returns the purchased artifact in the 200 body.
 | `source` | `"rdap"` | always; this service has no fixture mode |
 | `note` | string | present only when something needs explaining (404 semantics, upstream failure) |
 | `checkedAt` | ISO 8601 | when the query ran |
-| `receipt` | object \| null | the settlement receipt, mirroring `X-PAYMENT-RESPONSE` |
+| `receipt` | object \| null | the payment for this call (rail, network, payer, amount, asset); `transaction` is `null` because settlement happens after the body is built — the hash is in `PAYMENT-RESPONSE` |
 
 ### How `status` is decided
 
@@ -57,7 +57,7 @@ When you see `unknown`, retry later or verify at the registrar — do not regist
 ### Example
 
 ```bash
-curl -s localhost:4026/check/example.com -H "X-PAYMENT: $PAID" | jq
+curl -s localhost:4026/check/example.com -H "PAYMENT-SIGNATURE: $PAID" | jq
 ```
 
 ```json
@@ -79,11 +79,12 @@ curl -s localhost:4026/check/example.com -H "X-PAYMENT: $PAID" | jq
   "receipt": {
     "success": true,
     "rail": "evm",
-    "network": "base-sepolia",
-    "transaction": "0xabc…",
+    "network": "eip155:84532",
+    "transaction": null,
     "payer": "0xYourWallet",
     "amount": "1000",
-    "asset": "USDC"
+    "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+    "resource": "http://localhost:4026/check/example.com"
   }
 }
 ```
@@ -110,8 +111,10 @@ An unregistered name:
 | status | `error` | cause |
 |---|---|---|
 | 400 | `INVALID_DOMAIN` | not a syntactically valid domain |
-| 402 | — | unpaid, malformed payment, or a rejected settlement; body is the challenge |
+| 402 | — | unpaid, malformed payment, or a failed settlement; body (and `PAYMENT-REQUIRED`) is the challenge |
 | 502 | `RDAP_UPSTREAM_ERROR` | an unexpected failure outside the `unknown` path |
+
+A 400 or 502 is not charged: the payment settles only after the route answered below 400.
 
 ---
 
@@ -141,7 +144,7 @@ Lookups run 8 at a time.
   "unknown": 0,
   "results": [ { "domain": "example.com", "status": "registered", "…": "…" } ],
   "checkedAt": "2026-08-07T12:00:00.000Z",
-  "receipt": { "success": true, "rail": "solana", "network": "solana", "transaction": "5Qm…" }
+  "receipt": { "success": true, "rail": "solana", "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "transaction": null, "payer": "…", "amount": "…" }
 }
 ```
 
@@ -159,8 +162,10 @@ Lookups run 8 at a time.
 | 400 | `BAD_REQUEST` | body is not `{ "domains": [...] }` |
 | 400 | `EMPTY_LIST` | `domains` is empty |
 | 400 | `TOO_MANY_DOMAINS` | more than 50 entries |
-| 402 | — | payment required or rejected |
+| 402 | — | payment required, rejected or not settled |
 | 502 | `RDAP_UPSTREAM_ERROR` | unexpected failure |
+
+A 400 or 502 is not charged: the payment settles only after the route answered below 400.
 
 ---
 
@@ -178,13 +183,23 @@ Lookups run 8 at a time.
 
 ## Payment
 
-### The 402 body
+### The 402 challenge
+
+x402 v2. The `PaymentRequired` object goes out base64-encoded in the `PAYMENT-REQUIRED`
+header and as the JSON body:
 
 ```jsonc
 {
-  "x402Version": 1,
-  "error": "X-PAYMENT header is required",
-  "accepts": [ /* one PaymentRequirements per rail */ ]
+  "x402Version": 2,
+  "error": "PAYMENT-SIGNATURE header is required",
+  "resource": {
+    "url": "http://localhost:4026/check/example.com",          // absolute URL, path only — the query string does not affect price
+    "description": "Live RDAP lookup for one domain…",
+    "mimeType": "application/json",
+    "serviceName": "x402-domains"
+  },
+  "accepts": [ /* one PaymentRequirements per rail */ ],
+  "extensions": { "bazaar": { /* the route's input and output schemas */ } }
 }
 ```
 
@@ -192,30 +207,44 @@ Lookups run 8 at a time.
 
 | field | example | notes |
 |---|---|---|
-| `scheme` | `"exact"` | the only scheme this service accepts |
-| `network` | `"base-sepolia"` / `"solana"` | switched by `NETWORK` and `SOLANA_NETWORK` |
-| `maxAmountRequired` | `"1000"` | base units; USDC has 6 decimals, so this is $0.001 |
-| `resource` | `"http://localhost:4026/check/example.com"` | absolute URL being purchased |
-| `description` | `"Live RDAP lookup for one domain…"` | shown by wallets and the checkout modal |
-| `mimeType` | `"application/json"` | what the 200 will be |
-| `payTo` | `0x40252CF…` / `WwwuGbqH…` | receive address for that rail |
-| `maxTimeoutSeconds` | `60` | how long the authorisation stays valid |
+| `scheme` | `"exact"` | the only scheme accepted |
+| `network` | `"eip155:84532"` / `"solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"` | CAIP-2: Base Sepolia / Solana Devnet by default; `NETWORK=base` gives `eip155:8453` / `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp` |
+| `amount` | `"1000"` | atomic units; USDC has 6 decimals, so this is $0.001 |
 | `asset` | USDC address / SPL mint | the token you pay in |
-| `extra` | `{ name, version }` / `{ name, decimals, feePayer }` | EIP-712 domain on EVM; the fee sponsor on Solana |
+| `payTo` | `0x40252CF…` / `WwwuGbqH…` | receive address for that rail |
+| `maxTimeoutSeconds` | `120` | how long the authorisation stays valid |
+| `extra` | `{ name, version }` / `{ feePayer }` | EIP-712 domain on EVM; the facilitator's fee payer on Solana |
+
+The client retries with `PAYMENT-SIGNATURE`: base64 of an x402 v2 `PaymentPayload` that
+echoes the chosen entry in `accepted`. The server verifies it, runs the route, and settles
+only if the route answered below 400.
 
 ### The receipt
 
-Successful responses set `X-PAYMENT-RESPONSE` to base64 JSON, and repeat it as `receipt`:
+Paid responses set `PAYMENT-RESPONSE` to the facilitator's settlement, base64 JSON:
 
 ```json
 {
   "success": true,
-  "rail": "evm",
-  "network": "base-sepolia",
-  "transaction": "0xabc…",
-  "payer": "0xYourWallet",
+  "transaction": "5Qm…",
+  "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+  "payer": "…"
+}
+```
+
+The body repeats the payment inline as `receipt`, written before settlement, so its
+`transaction` is `null`:
+
+```json
+{
+  "success": true,
+  "rail": "solana",
+  "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+  "transaction": null,
+  "payer": "…",
   "amount": "1000",
-  "asset": "USDC"
+  "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+  "resource": "http://localhost:4026/check/example.com"
 }
 ```
 
@@ -223,8 +252,10 @@ Successful responses set `X-PAYMENT-RESPONSE` to base64 JSON, and repeat it as `
 
 | `error` | meaning |
 |---|---|
-| `X-PAYMENT header is required` | first, unpaid attempt — normal |
-| `invalid X-PAYMENT header: …` | not base64, or not an x402 payload |
-| `unsupported rail: this endpoint does not accept exact on <network>` | you signed on a rail this server does not take |
-| `insufficient_funds`, `payment_expired`, `invalid_exact_evm_payload_signature`, … | the facilitator's `invalidReason`, passed through verbatim |
-| — | a facilitator outage answers `502 facilitator_unreachable` / `502 settlement_error` instead of 402 |
+| `PAYMENT-SIGNATURE header is required` | first, unpaid attempt — normal |
+| `invalid PAYMENT-SIGNATURE header: …` / `PAYMENT-SIGNATURE must carry an x402 v2 PaymentPayload` | not base64, or not an x402 v2 payload |
+| `x402 v1 X-PAYMENT header is not accepted: …` | a v1 client; resend the payment in `PAYMENT-SIGNATURE` |
+| `unsupported rail: this endpoint does not accept exact on <network> for this amount` | you signed on a rail, or for an amount, this server does not take |
+| `payment rejected: <reason>` | the facilitator's `invalidReason` — `insufficient_funds`, `payment_expired`, `invalid_exact_evm_payload_signature`, … |
+| the facilitator's `errorReason` (body also has `settlement`) | verified, the route answered, but settlement failed: you get this instead of the result |
+| — | a facilitator outage during verification answers `502 facilitator_unreachable` instead of 402 |

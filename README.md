@@ -41,12 +41,13 @@ cp .env.example .env      # the suite's public receive addresses are already fil
 npm run dev               # http://localhost:4026
 ```
 
-Ask without paying and you get the 402 challenge with both rails:
+Ask without paying and you get the x402 v2 challenge with both rails, in the `PAYMENT-REQUIRED` header (base64) and as the body:
 
 ```bash
 curl -i http://localhost:4026/check/example.com
 # HTTP/1.1 402 Payment Required
-# { "x402Version": 1, "accepts": [ {...base-sepolia...}, {...solana...} ] }
+# PAYMENT-REQUIRED: eyJ4NDAyVmVyc2lvbiI6Miwi…
+# { "x402Version": 2, "resource": {...}, "accepts": [ {...eip155:84532...}, {...solana:EtWT...} ], "extensions": { "bazaar": {...} } }
 ```
 
 Pay and you get the data. The bundled client pays on the Base rail, so the key needs Base Sepolia USDC (https://faucet.circle.com):
@@ -55,31 +56,33 @@ Pay and you get the data. The bundled client pays on the Base rail, so the key n
 PRIVATE_KEY=0xyourTestnetKey npm run client
 ```
 
-Run the tests with `npm test` (Node's built-in runner, no install needed beyond Node itself).
+Run the tests with `npm test` (Node's built-in test runner through `tsx`).
 
 ## How the payment works
 
 ```
 agent  GET /check/example.com                     ->  server
-       <- 402 + accepts: [ Solana USDC, Base USDC ]
+       <- 402 + PAYMENT-REQUIRED: accepts [ Base USDC, Solana USDC ]
        (client picks a rail and signs the exact amount)
-       GET /check/example.com + X-PAYMENT         ->  server
-                                                       facilitator: verify, then settle
-       <- 200 + RDAP record + X-PAYMENT-RESPONSE
+       GET /check/example.com + PAYMENT-SIGNATURE ->  server
+                                                       facilitator: verify
+                                                       route runs (RDAP lookup)
+                                                       facilitator: settle, only if the route answered < 400
+       <- 200 + RDAP record + PAYMENT-RESPONSE
 ```
 
-Every 402 lists two requirements, USDC on Solana (SPL `transferChecked`) and USDC on Base (EIP-3009 `transferWithAuthorization`). The client signs whichever it can, and the server settles it through that rail's facilitator.
+Every 402 lists two requirements, USDC on Solana (SPL `transferChecked`) and USDC on Base (EIP-3009 `transferWithAuthorization`). The client signs whichever it can. The server verifies it with the facilitator, runs the lookup, and settles only if the route answered below 400, so an invalid domain (400) or an RDAP failure (502) costs nothing. One facilitator settles both rails.
 
 | | Solana rail | Base rail |
 |---|---|---|
-| network | `solana` (default), `solana-devnet` when `SOLANA_NETWORK=devnet` | `base-sepolia` (default), `base` when `NETWORK=base` |
-| asset | USDC mint `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v` (mainnet) | USDC `0x036CbD53842c5426634e7929541eC2318f3dCF7e` (Base Sepolia) |
+| network (CAIP-2) | Solana Devnet `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` (default), Solana `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp` when `NETWORK=base` | Base Sepolia `eip155:84532` (default), Base `eip155:8453` when `NETWORK=base` |
+| asset | USDC mint `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU` (Devnet) | USDC `0x036CbD53842c5426634e7929541eC2318f3dCF7e` (Base Sepolia) |
 | payTo (default) | `WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW` | `0x40252CFDF8B20Ed757D61ff157719F33Ec332402` |
-| facilitator (default) | `https://facilitator.payai.network` (`SOLANA_FACILITATOR_URL`) | `https://x402.org/facilitator` (`FACILITATOR_URL`) |
+| facilitator (default) | `https://x402.org/facilitator` on testnets, `https://facilitator.payai.network` on mainnet (`FACILITATOR_URL`) | the same one |
 
 The default `payTo` values are public receive addresses that ship with the x402 suite. Set `SOLANA_PAY_TO_ADDRESS` and `PAY_TO_ADDRESS` to be paid yourself. The buyer needs USDC only: on Solana the facilitator's fee payer covers the SOL fee, and on Base the buyer signs an authorization instead of sending a transaction.
 
-**Defaults are mixed.** Out of the box the Solana rail advertises mainnet while the Base rail advertises Base Sepolia (a testnet). The x402.org facilitator lists only `base-sepolia` and `solana-devnet`; the PayAI facilitator lists `base` and `solana` too (both `/supported` lists checked 2026-12-10). The fee payer default, `2wKupLR9q6wXYppw8Gr2NvWxKBUqm4PPJKkQfoxHDBg4`, is the account PayAI lists for `solana-devnet`. PayAI lists a different one for `solana` (`CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dwQgGL727eKww`), so for mainnet Solana set `SOLANA_FEE_PAYER` to the value the facilitator reports. For Base mainnet set `NETWORK=base` and a `FACILITATOR_URL` that lists `base`.
+**Both rails default to test networks.** Solana follows `NETWORK` unless `SOLANA_NETWORK` is set: Solana Devnet next to Base Sepolia, Solana mainnet next to Base. An unmodified server takes test USDC only. The x402.org facilitator settles only the test networks, so with `NETWORK=base` the facilitator defaults to PayAI's, which settles Base and Solana. At startup the server reads the facilitator's `/supported` list, takes the Solana fee payer from it, and leaves out of the 402 any rail the facilitator cannot settle.
 
 ## Configuration
 
@@ -87,10 +90,9 @@ The default `payTo` values are public receive addresses that ship with the x402 
 |---|---|---|
 | `PORT` | `4026` | HTTP port |
 | `SOLANA_PAY_TO_ADDRESS`, `PAY_TO_ADDRESS` | suite addresses | Payout address per rail. A rail with an invalid address is left out of `accepts`. |
-| `SOLANA_NETWORK`, `NETWORK` | mainnet, `base-sepolia` | `SOLANA_NETWORK=devnet` selects `solana-devnet`. `NETWORK=base` selects Base mainnet. |
-| `SOLANA_FACILITATOR_URL`, `FACILITATOR_URL` | PayAI, x402.org | Facilitator per rail |
-| `SOLANA_FEE_PAYER` | PayAI's `solana-devnet` fee payer | Account that sponsors the SOL fee |
-| `PUBLIC_BASE_URL` | request host | Absolute base for `resource` in the 402 |
+| `NETWORK`, `SOLANA_NETWORK` | `base-sepolia`; Solana follows `NETWORK` | `NETWORK=base` selects Base and Solana mainnet. v1 names or CAIP-2 ids. |
+| `FACILITATOR_URL` | x402.org on testnets, PayAI on mainnet | Facilitator for both rails |
+| `PUBLIC_BASE_URL` | request host | Absolute base for `resource.url` in the 402 |
 
 All variables: [.env.example](.env.example).
 
@@ -111,8 +113,8 @@ Those in the IANA RDAP bootstrap file, which the server re-reads daily. Names un
 ### How much does it cost and what do I pay with?
 $0.001 per `GET /check/:domain`, $0.005 per `POST /bulk` of up to 50 domains. Both are paid in USDC on Solana or Base. There is no account and no minimum.
 
-### Why does my mainnet Solana payment fail?
-Check the fee payer. The default `SOLANA_FEE_PAYER` is the PayAI `solana-devnet` sponsor, so on mainnet set it to the fee payer your facilitator's `/supported` response lists for `solana`. See "Defaults are mixed" above.
+### Am I charged when a lookup fails?
+No. The payment is verified first, the lookup runs, and it settles only if the route answered below 400. An invalid domain (`400`) or an `RDAP_UPSTREAM_ERROR` (`502`) carries no `PAYMENT-RESPONSE` and costs nothing. A lookup that comes back `unknown` (timeout, rate limit, no RDAP server for the TLD) is a 200 and is charged.
 
 ### How does an AI agent find and call it?
 Read [skill.md](skill.md) or the free `GET /.well-known/x402` manifest and `GET /openapi.json`. The repo also ships a Claude Code plugin in [plugins/x402-domains](plugins/x402-domains), and [examples/mcp-tool.md](examples/mcp-tool.md) wraps both routes as MCP tools.

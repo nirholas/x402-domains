@@ -14,42 +14,53 @@ over x402 instead of holding a subscription.
 
 ## Payment
 
-This service speaks **x402** (HTTP 402 Payment Required). Every paid route answers an
-unpaid request with a 402 whose `accepts` array carries **two rails — USDC on Base (EVM)
-and USDC on Solana. Your client picks whichever it can sign.**
+This service speaks **x402 v2** (HTTP 402 Payment Required). Every paid route answers an
+unpaid request with a 402 whose `PaymentRequired` object (in the `PAYMENT-REQUIRED` header,
+base64, and as the JSON body) carries **two rails — USDC on Base (EVM) and USDC on Solana.
+Your client picks whichever it can sign.**
 
 ```jsonc
-// 402 body
 {
-  "x402Version": 1,
-  "error": "X-PAYMENT header is required",
+  "x402Version": 2,
+  "error": "PAYMENT-SIGNATURE header is required",
+  "resource": { "url": "http://localhost:4026/check/example.com", "mimeType": "application/json",
+    "description": "Live RDAP lookup for one domain: availability, registrar, creation/expiry dates, nameservers, DNSSEC", "serviceName": "x402-domains" },
   "accepts": [
-    { "scheme": "exact", "network": "base-sepolia", "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
-      "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402", "maxAmountRequired": "1000",
-      "resource": "http://localhost:4026/check/example.com", "mimeType": "application/json" },
-    { "scheme": "exact", "network": "solana", "asset": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-      "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW", "maxAmountRequired": "1000",
-      "resource": "http://localhost:4026/check/example.com", "mimeType": "application/json" }
-  ]
+    { "scheme": "exact", "network": "eip155:84532", "amount": "1000",
+      "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+      "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
+      "maxTimeoutSeconds": 120, "extra": { "name": "USDC", "version": "2" } },
+    { "scheme": "exact", "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "amount": "1000",
+      "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+      "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
+      "maxTimeoutSeconds": 120, "extra": { "feePayer": "<the facilitator's fee payer>" } }
+  ],
+  "extensions": { "bazaar": { "info": { "input": { … }, "output": { … } }, "schema": { … } } }
 }
 ```
 
-- **Protocol:** x402 v1, scheme `exact`
-- **Invocation contract:** every accept also carries `outputSchema.input` (how to build the
-  request — method, query/path params, JSON body fields) and `outputSchema.output` (the JSON
-  Schema of the 200 body). Both are elided above for readability and both are generated from
-  `openapi.json`, so an agent can plan and call the route from the challenge alone.
-- **Asset:** USDC (6 decimals) on both rails
-- **Networks:** `base-sepolia` (default) or `base`; `solana` (default) or `solana-devnet`
-- **Facilitators:** `https://x402.org/facilitator` (EVM rail) and
-  `https://facilitator.payai.network` (Solana rail) — both override-able via
-  `FACILITATOR_URL` / `SOLANA_FACILITATOR_URL`
-- **How to pay:** any x402 client. `x402-fetch` + `viem` for the EVM rail, or any Solana
-  x402 client / the `@three-ws/x402-payment-modal` checkout for the Solana rail. Sign the
-  requirement you chose, base64 it into the `X-PAYMENT` header, retry the request.
-- **Receipt:** successful responses carry `X-PAYMENT-RESPONSE` (base64 JSON:
-  `{ success, rail, network, transaction, payer, amount, asset }`) and the same object
-  inline as `receipt` in the body.
+- **Protocol:** x402 v2, scheme `exact` · **Asset:** USDC (6 decimals) on both rails;
+  `amount` is in atomic units. A v1 `X-PAYMENT` header is refused with a 402 that says to
+  resend in `PAYMENT-SIGNATURE`.
+- **Invocation contract:** the challenge carries the Bazaar discovery extension
+  (`extensions.bazaar`): `info.input` (how to build the request) and `info.output` (an
+  example of the 200 body), with JSON Schemas for both. They are elided above and generated
+  from `openapi.json`, so an agent can plan and call the route from the challenge alone.
+- **Networks** (CAIP-2): `eip155:84532` Base Sepolia (default) or `eip155:8453` Base;
+  `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` Solana Devnet (default) or
+  `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp` Solana mainnet. Solana follows the EVM side, so
+  both rails default to test networks.
+- **Facilitator:** one for both rails — `https://x402.org/facilitator` on testnets,
+  `https://facilitator.payai.network` on mainnet; override with `FACILITATOR_URL`.
+- **How to pay:** any x402 v2 client. `@x402/fetch` with `ExactEvmScheme` from
+  `@x402/evm/exact/client` (and a `viem` account) on the EVM rail, or `ExactSvmScheme` from
+  `@x402/svm/exact/client` on Solana (the fee is paid by `extra.feePayer`, so you need no SOL).
+- **When you are charged:** the payment is verified, the route runs, and it settles only if
+  the route answered below 400. An invalid domain (400) or an RDAP failure (502) costs nothing.
+- **Receipt:** paid responses carry `PAYMENT-RESPONSE` (base64 JSON: `success`,
+  `transaction`, `network`, `payer`). The body repeats the payment inline as `receipt`
+  (`rail`, `network`, `payer`, `amount`, `asset`); its `transaction` is `null` because
+  settlement happens after the body is built — read the hash from the header.
 
 Payment is per request. There is no account, no key, and no minimum.
 
@@ -83,7 +94,7 @@ One live RDAP lookup.
   "rdapServer": "https://rdap.verisign.com/com/v1/domain/example.com",
   "source": "rdap",
   "checkedAt": "2026-08-07T12:00:00.000Z",
-  "receipt": { "success": true, "rail": "evm", "network": "base-sepolia", "transaction": "0x…" }
+  "receipt": { "success": true, "rail": "evm", "network": "eip155:84532", "transaction": null, "payer": "0x…", "amount": "…" }
 }
 ```
 
@@ -112,7 +123,7 @@ Up to 50 domains in one paid call, checked with bounded concurrency (8 at a time
   "unknown": 0,
   "results": [ /* one DomainCheck object per domain, same shape as /check */ ],
   "checkedAt": "2026-08-07T12:00:00.000Z",
-  "receipt": { "success": true, "rail": "solana", "network": "solana", "transaction": "5Qm…" }
+  "receipt": { "success": true, "rail": "solana", "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "transaction": null, "payer": "…", "amount": "…" }
 }
 ```
 
@@ -137,7 +148,7 @@ domains you sent.
 | 400 | `EMPTY_LIST` | `/bulk` called with an empty `domains` array |
 | 400 | `TOO_MANY_DOMAINS` | more than 50 domains in one `/bulk` call |
 | 400 | `BAD_REQUEST` | `/bulk` body is not `{ "domains": [...] }` |
-| 402 | — | payment required or rejected; body is the dual-rail challenge with `error` explaining why |
+| 402 | — | payment required, rejected or not settled; body (and `PAYMENT-REQUIRED`) is the dual-rail challenge with `error` explaining why |
 | 502 | `RDAP_UPSTREAM_ERROR` | the RDAP chain failed in a way the per-domain `unknown` status could not absorb |
 
 A per-domain failure inside `/bulk` never fails the whole call — that domain comes back
